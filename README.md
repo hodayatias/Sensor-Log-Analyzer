@@ -121,7 +121,27 @@ Times are strings in the same format as the input, `YYYY-MM-DDTHH:MM:SSZ` (UTC),
 
 ## Tests
 
-Not written yet.
+The tests use `unittest` from the standard library, so nothing needs to be installed. From the project folder:
+
+```
+python3 -m unittest -v
+```
+
+All tests are in `test_main.py`, one class per function:
+
+| Class | What it covers |
+|---|---|
+| `TestParseLine` | a valid line, wrong number of fields, bad timestamp (including date-only), empty or whitespace-only device ID, unknown sensor type, text and `nan` as a value, and the accepted variants (capital letters in the sensor type, spaces around the device ID or the value) |
+| `TestIsInRange` | both sensors, exactly at each limit (accepted) and just outside it (rejected) |
+| `TestFindJumps` | empty and single-reading input, a change exactly at the threshold (not a jump) and just over it (a jump), drops as well as rises, the different thresholds of the two sensors, a spike that returns (two jumps), several jumps |
+| `TestFindGaps` | empty and single-reading input, exactly 60 seconds (not a gap) and just over it (a gap), several gaps, a gap in the middle of the readings |
+| `TestGroupAndSort` | out-of-order readings come out sorted, devices and sensors are separated, grouping by device merges the sensors of a device |
+| `TestUpdateStats`, `TestStatsToList` | count, sum, min and max, negative values, separate tracking per device and sensor, the average and its rounding, sorted output |
+| `TestFormatTime` | the time format used in the JSON |
+
+I also checked that the tests can fail: breaking the code on purpose (no sorting, `>=` instead of `>` for gaps, no absolute value for jumps, wrong min, no rounding) made tests fail each time.
+
+Not covered by unit tests: reading the file and the loop in `main()`, including the rule that out-of-range readings stay out of the statistics and the jump check. That was checked by running the tool on `sensor_readings.csv` and comparing the result with a separate script.
 
 ## Assumptions
 
@@ -151,7 +171,7 @@ Silent devices
 
 - Duplicate readings (same device, sensor and time) are not detected. The planned rule is: an identical repeat is ignored and counted, and if the value differs the first reading is kept and the conflict is counted.
 - All valid readings are kept in memory for sorting, so memory use grows with the file size. A file of several gigabytes would need a different approach, for example sorting in chunks on disk.
-- The statistics and the checks run as top-level script code, which makes them hard to import in tests. They need to move into a `main()` function.
+- `main()` reads, checks and prints in one function, so the loop that reads the file is not covered by unit tests.
 
 ## Design decisions
 
@@ -168,8 +188,7 @@ I used Claude (an AI assistant) while working on this. It explained the architec
 
 ## What I would improve with more time
 
-- Write the unit tests (parsing, statistics, range check, jumps, gaps and their edge cases).
-- Move the script code into a `main()` function so it can be imported and tested.
+- Split `main()` into smaller functions (reading the file, printing the summary) and add tests for the reading loop.
 - Handle duplicate readings.
 - Process very large files without loading all readings into memory.
 - Add options to filter by device, sensor type or time range.
