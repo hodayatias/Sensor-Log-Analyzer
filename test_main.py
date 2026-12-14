@@ -1,7 +1,12 @@
 import unittest
 from datetime import datetime, timedelta
 
-from main import find_gaps, find_jumps, is_in_range, parse_line, Reading
+from collections import defaultdict
+
+from main import (
+    find_gaps, find_jumps, format_time, group_and_sort, is_in_range,
+    parse_line, Reading, stats_to_list, update_stats,
+)
 
 
 class TestParseLine(unittest.TestCase):
@@ -298,6 +303,133 @@ class TestFindGaps(unittest.TestCase):
         self.assertEqual(len(gaps), 1)
         self.assertEqual(gaps[0].previous.timestamp, datetime(2026, 11, 30, 8, 0, 30))
         self.assertEqual(gaps[0].current.timestamp, datetime(2026, 11, 30, 8, 2, 0))
-        
+
+
+def reading_for(device_id, sensor_type, seconds, value):
+    start = datetime(2026, 11, 30, 8, 0, 0)
+    return Reading(start + timedelta(seconds=seconds), device_id, sensor_type, value)
+
+
+def new_stats():
+    return defaultdict(lambda: {"count": 0, "sum": 0.0, "min": float("inf"), "max": float("-inf")})
+
+
+class TestGroupAndSort(unittest.TestCase):
+
+    def test_empty_input_gives_no_groups(self):
+        groups = group_and_sort([], lambda r: r.device_id)
+        self.assertEqual(len(groups), 0)
+
+    def test_out_of_order_readings_are_sorted_by_time(self):
+        readings = [
+            reading_for("dev-01", "temperature", 30, 22.0),
+            reading_for("dev-01", "temperature", 0, 20.0),
+            reading_for("dev-01", "temperature", 10, 21.0),
+        ]
+        groups = group_and_sort(readings, lambda r: r.device_id)
+        values = [r.value for r in groups["dev-01"]]
+        self.assertEqual(values, [20.0, 21.0, 22.0])
+
+    def test_different_devices_go_into_separate_groups(self):
+        readings = [
+            reading_for("dev-01", "temperature", 0, 20.0),
+            reading_for("dev-02", "temperature", 5, 50.0),
+            reading_for("dev-01", "temperature", 10, 21.0),
+        ]
+        groups = group_and_sort(readings, lambda r: r.device_id)
+        self.assertEqual(sorted(groups), ["dev-01", "dev-02"])
+        self.assertEqual([r.value for r in groups["dev-01"]], [20.0, 21.0])
+        self.assertEqual([r.value for r in groups["dev-02"]], [50.0])
+
+    def test_grouping_by_series_separates_the_sensors_of_one_device(self):
+        readings = [
+            reading_for("dev-01", "temperature", 0, 20.0),
+            reading_for("dev-01", "humidity", 0, 50.0),
+        ]
+        groups = group_and_sort(readings, lambda r: (r.device_id, r.sensor_type))
+        self.assertEqual(len(groups), 2)
+        self.assertIn(("dev-01", "temperature"), groups)
+        self.assertIn(("dev-01", "humidity"), groups)
+
+    def test_grouping_by_device_merges_the_sensors_of_one_device(self):
+        readings = [
+            reading_for("dev-01", "temperature", 10, 20.0),
+            reading_for("dev-01", "humidity", 0, 50.0),
+        ]
+        groups = group_and_sort(readings, lambda r: r.device_id)
+        self.assertEqual(len(groups), 1)
+        self.assertEqual([r.sensor_type for r in groups["dev-01"]], ["humidity", "temperature"])
+
+
+class TestUpdateStats(unittest.TestCase):
+
+    def test_first_reading_sets_count_sum_min_and_max(self):
+        stats = new_stats()
+        update_stats(stats, reading_for("dev-01", "temperature", 0, 20.0))
+        entry = stats[("dev-01", "temperature")]
+        self.assertEqual(entry["count"], 1)
+        self.assertEqual(entry["sum"], 20.0)
+        self.assertEqual(entry["min"], 20.0)
+        self.assertEqual(entry["max"], 20.0)
+
+    def test_several_readings_are_combined(self):
+        stats = new_stats()
+        for value in (22.0, 20.0, 24.0):
+            update_stats(stats, reading_for("dev-01", "temperature", 0, value))
+        entry = stats[("dev-01", "temperature")]
+        self.assertEqual(entry["count"], 3)
+        self.assertEqual(entry["sum"], 66.0)
+        self.assertEqual(entry["min"], 20.0)
+        self.assertEqual(entry["max"], 24.0)
+
+    def test_negative_values_are_handled(self):
+        stats = new_stats()
+        for value in (-5.0, -10.0):
+            update_stats(stats, reading_for("dev-01", "temperature", 0, value))
+        entry = stats[("dev-01", "temperature")]
+        self.assertEqual(entry["min"], -10.0)
+        self.assertEqual(entry["max"], -5.0)
+
+    def test_sensors_and_devices_are_tracked_separately(self):
+        stats = new_stats()
+        update_stats(stats, reading_for("dev-01", "temperature", 0, 20.0))
+        update_stats(stats, reading_for("dev-01", "humidity", 0, 50.0))
+        update_stats(stats, reading_for("dev-02", "temperature", 0, 30.0))
+        self.assertEqual(len(stats), 3)
+        self.assertEqual(stats[("dev-01", "humidity")]["max"], 50.0)
+        self.assertEqual(stats[("dev-02", "temperature")]["max"], 30.0)
+
+
+class TestStatsToList(unittest.TestCase):
+
+    def test_average_is_sum_divided_by_count(self):
+        stats = new_stats()
+        for value in (20.0, 21.0, 25.0):
+            update_stats(stats, reading_for("dev-01", "temperature", 0, value))
+        result = stats_to_list(stats)
+        self.assertEqual(result[0]["count"], 3)
+        self.assertEqual(result[0]["average"], 22.0)
+
+    def test_average_is_rounded_to_four_decimals(self):
+        stats = new_stats()
+        for value in (1.0, 1.0, 2.0):
+            update_stats(stats, reading_for("dev-01", "temperature", 0, value))
+        self.assertEqual(stats_to_list(stats)[0]["average"], 1.3333)
+
+    def test_entries_are_sorted_by_device_then_sensor(self):
+        stats = new_stats()
+        update_stats(stats, reading_for("dev-02", "humidity", 0, 50.0))
+        update_stats(stats, reading_for("dev-01", "temperature", 0, 20.0))
+        update_stats(stats, reading_for("dev-01", "humidity", 0, 50.0))
+        keys = [(e["device_id"], e["sensor_type"]) for e in stats_to_list(stats)]
+        self.assertEqual(keys, [("dev-01", "humidity"), ("dev-01", "temperature"), ("dev-02", "humidity")])
+
+
+class TestFormatTime(unittest.TestCase):
+
+    def test_time_is_written_in_the_input_format(self):
+        self.assertEqual(format_time(datetime(2026, 11, 30, 8, 5, 9)), "2026-11-30T08:05:09Z")
+
+
 if __name__ == "__main__":
     unittest.main()
