@@ -1,5 +1,5 @@
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import datetime
 import math
 from typing import NamedTuple
@@ -48,6 +48,14 @@ def is_in_range(reading):
     low, high = LIMITS[reading.sensor_type]
     return low <= reading.value <= high
 
+def update_stats(stats, reading):
+    key = (reading.device_id, reading.sensor_type)
+    entry = stats[key]
+    entry["count"] += 1
+    entry["sum"] += reading.value
+    entry["min"] = min(entry["min"], reading.value)
+    entry["max"] = max(entry["max"], reading.value)
+
 parser = argparse.ArgumentParser()
 parser.add_argument("path", help="Path to the input file")
 args = parser.parse_args()
@@ -55,7 +63,7 @@ args = parser.parse_args()
 skipped = Counter()
 out_of_range = []
 valid_readings = []
-
+stats = defaultdict(lambda: {"count": 0, "sum": 0.0, "min": float("inf"), "max": float("-inf")})
 with open(args.path) as f:
     next(f)  # Skip header line
     for line_number, line in enumerate(f, start=1):
@@ -66,8 +74,12 @@ with open(args.path) as f:
             out_of_range.append(result)
         else:
             valid_readings.append(result)
+            update_stats(stats, result)
 
 print(f"Valid readings: {len(valid_readings)}")
+for (device_id, sensor_type), entry in stats.items():
+    avg = entry["sum"] / entry["count"]
+    print(f"{device_id} {sensor_type}: count={entry['count']}, avg={avg:.2f}, min={entry['min']:.2f}, max={entry['max']:.2f}")
 print(f"Out of range: {len(out_of_range)}")
 for reason, count in skipped.items():
     print(f"Skipped ({reason}): {count}")
