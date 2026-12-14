@@ -4,6 +4,11 @@ from datetime import datetime
 import math
 from typing import NamedTuple
 
+LIMITS = {
+    "temperature": (-40, 85),
+    "humidity": (0, 100),
+}
+
 class Reading(NamedTuple):
     timestamp: datetime
     device_id: str
@@ -39,21 +44,30 @@ def parse_line(line):
         return None, "invalid value"
     return Reading(timestamp, device_id, sensor_type, value), None
 
+def is_in_range(reading):
+    low, high = LIMITS[reading.sensor_type]
+    return low <= reading.value <= high
+
 parser = argparse.ArgumentParser()
 parser.add_argument("path", help="Path to the input file")
 args = parser.parse_args()
 
 skipped = Counter()
-good_lines = 0 
+out_of_range = []
+valid_readings = []
+
 with open(args.path) as f:
     next(f)  # Skip header line
     for line_number, line in enumerate(f, start=1):
         result, reason = parse_line(line)
         if reason is not None:
             skipped[reason] += 1
+        elif not is_in_range(result):
+            out_of_range.append(result)
         else:
-            good_lines += 1
-    
-print(f"Good lines: {good_lines}")
+            valid_readings.append(result)
+
+print(f"Valid readings: {len(valid_readings)}")
+print(f"Out of range: {len(out_of_range)}")
 for reason, count in skipped.items():
     print(f"Skipped ({reason}): {count}")
