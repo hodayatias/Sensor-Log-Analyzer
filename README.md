@@ -74,7 +74,30 @@ TODO
 
 ## Assumptions
 
-TODO (examples to decide and write down: is a gap measured per device or per device and sensor; what happens with duplicate timestamps; is a difference of exactly 10 or exactly 60 seconds reported)
+Reading and parsing
+- The first line of the file is always the header and is skipped without being checked.
+- A line with several problems is counted once, under the first check it fails. The order is: number of fields, timestamp, device ID, sensor type, value.
+- The timestamp must match `YYYY-MM-DDTHH:MM:SSZ` exactly (UTC). Other valid ISO 8601 forms, such as a date without a time or a `+02:00` offset, are treated as invalid.
+- A device ID is valid if it is not empty after removing surrounding spaces. No other format is required, so IDs without a number are accepted. The stored ID has the spaces removed.
+- The sensor type is compared case-insensitively and stored in lowercase, so `Temperature` and `temperature` are the same sensor.
+- A value with spaces around the number is accepted. `nan` and `inf` are rejected as invalid values.
+
+Out-of-range values
+- The limits are inclusive: -40 and 85 for temperature, 0 and 100 for humidity.
+- An out-of-range reading is a valid line with an impossible value, so it is reported in its own list and not counted as a skipped line. It is left out of the statistics and the jump check.
+
+Jumps
+- A jump is a change of strictly more than the threshold (10 for temperature, 20 for humidity), so a change of exactly 10 is not reported.
+- The previous reading is the previous valid reading of the same device and sensor, in time order. Because a few lines are out of order, readings are sorted by timestamp first.
+- When a value spikes and then returns to normal, both changes are reported, so one spike gives two jumps. This follows the assignment's wording, which reports every reading that differs from the previous one.
+
+Silent devices (not implemented yet)
+- A gap is measured per device, with both sensors merged. If only one sensor stops and the other keeps reporting, the device has not gone silent.
+- A gap is strictly more than 60 seconds, so exactly 60 seconds is not reported.
+- Still to decide: whether an out-of-range reading counts as the device being active. The device did send it, but the assignment only says to leave it out of the statistics and the jump check.
+
+Duplicates (not implemented yet)
+- Planned: a second reading with the same device, sensor and timestamp and the same value is ignored and counted. If the value differs, the first reading is kept and the conflict is counted.
 
 ## Use of AI tools
 
