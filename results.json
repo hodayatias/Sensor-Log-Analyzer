@@ -1,0 +1,162 @@
+{
+  "input_file": "sensor_readings.csv",
+  "summary": {
+    "valid_readings": 21487,
+    "out_of_range_readings": 3,
+    "skipped_lines": 6,
+    "skipped_by_reason": {
+      "wrong number of fields": 2,
+      "invalid value": 1,
+      "invalid timestamp": 1,
+      "invalid sensor_type": 1,
+      "empty device_id": 1
+    },
+    "jumps": 3,
+    "gaps": 2
+  },
+  "statistics": [
+    {
+      "device_id": "dev-01",
+      "sensor_type": "humidity",
+      "count": 2160,
+      "min": 40.24,
+      "max": 68.83,
+      "average": 53.1298
+    },
+    {
+      "device_id": "dev-01",
+      "sensor_type": "temperature",
+      "count": 2160,
+      "min": 18.27,
+      "max": 23.56,
+      "average": 20.8261
+    },
+    {
+      "device_id": "dev-02",
+      "sensor_type": "humidity",
+      "count": 2155,
+      "min": 38.68,
+      "max": 51.4,
+      "average": 45.7271
+    },
+    {
+      "device_id": "dev-02",
+      "sensor_type": "temperature",
+      "count": 2154,
+      "min": 19.53,
+      "max": 24.88,
+      "average": 22.0225
+    },
+    {
+      "device_id": "dev-03",
+      "sensor_type": "humidity",
+      "count": 2119,
+      "min": 41.64,
+      "max": 54.19,
+      "average": 48.7198
+    },
+    {
+      "device_id": "dev-03",
+      "sensor_type": "temperature",
+      "count": 2119,
+      "min": 20.84,
+      "max": 37.12,
+      "average": 23.1152
+    },
+    {
+      "device_id": "dev-04",
+      "sensor_type": "humidity",
+      "count": 2159,
+      "min": 44.95,
+      "max": 57.34,
+      "average": 51.7163
+    },
+    {
+      "device_id": "dev-04",
+      "sensor_type": "temperature",
+      "count": 2160,
+      "min": 21.92,
+      "max": 27.22,
+      "average": 24.8126
+    },
+    {
+      "device_id": "dev-05",
+      "sensor_type": "humidity",
+      "count": 2151,
+      "min": 47.68,
+      "max": 60.23,
+      "average": 54.7286
+    },
+    {
+      "device_id": "dev-05",
+      "sensor_type": "temperature",
+      "count": 2150,
+      "min": 23.3,
+      "max": 28.46,
+      "average": 26.1093
+    }
+  ],
+  "out_of_range": [
+    {
+      "timestamp": "2026-11-30T09:12:30Z",
+      "device_id": "dev-02",
+      "sensor_type": "temperature",
+      "value": 120.5
+    },
+    {
+      "timestamp": "2026-11-30T10:48:20Z",
+      "device_id": "dev-05",
+      "sensor_type": "temperature",
+      "value": -55.0
+    },
+    {
+      "timestamp": "2026-11-30T13:05:00Z",
+      "device_id": "dev-04",
+      "sensor_type": "humidity",
+      "value": -3.0
+    }
+  ],
+  "jumps": [
+    {
+      "device_id": "dev-01",
+      "sensor_type": "humidity",
+      "previous_timestamp": "2026-11-30T11:29:50Z",
+      "previous_value": 42.49,
+      "timestamp": "2026-11-30T11:30:00Z",
+      "value": 66.3,
+      "change": 23.81
+    },
+    {
+      "device_id": "dev-03",
+      "sensor_type": "temperature",
+      "previous_timestamp": "2026-11-30T11:09:50Z",
+      "previous_value": 21.26,
+      "timestamp": "2026-11-30T11:10:00Z",
+      "value": 37.12,
+      "change": 15.86
+    },
+    {
+      "device_id": "dev-03",
+      "sensor_type": "temperature",
+      "previous_timestamp": "2026-11-30T11:10:00Z",
+      "previous_value": 37.12,
+      "timestamp": "2026-11-30T11:10:10Z",
+      "value": 21.41,
+      "change": -15.71
+    }
+  ],
+  "gaps": [
+    {
+      "device_id": "dev-03",
+      "start": "2026-11-30T10:15:00Z",
+      "end": "2026-11-30T10:22:00Z",
+      "duration_seconds": 420.0
+    },
+    {
+      "device_id": "dev-05",
+      "start": "2026-11-30T12:00:00Z",
+      "end": "2026-11-30T12:01:40Z",
+      "duration_seconds": 100.0
+    }
+  ]
+}

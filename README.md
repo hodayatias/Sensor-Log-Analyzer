@@ -1,23 +1,45 @@
 # Sensor Log Analyzer
 
-Command-line tool that reads a CSV log of sensor readings, summarizes it and reports problems in the data.
+A command-line tool that reads a CSV log of sensor readings (temperature and humidity from several devices), summarizes it and reports problems in the data: broken lines, impossible values, sudden jumps and devices that went silent.
 
-> **Status:** draft. Only the architecture section is written so far. Sections marked TODO get filled in as the code is built.
+Written in Python using only the standard library.
+
+## How to run
+
+Requirements: Python 3 (developed and run on Python 3.14). No packages to install.
+
+```
+python3 main.py sensor_readings.csv
+python3 main.py sensor_readings.csv --output results.json
+```
+
+- The first argument is the path to the CSV file.
+- `--output` is the path of the JSON file to write. The default is `results.json` in the current folder.
+- The tool prints a readable summary to the screen and writes the full results to the JSON file.
+
+Input format: a header line, then one reading per line.
+
+```
+timestamp,device_id,sensor_type,value
+2026-11-30T08:00:00Z,dev-01,temperature,21.25
+```
+
+Running it on `sensor_readings.csv` gives, for example, 21,487 valid readings, 3 out-of-range readings, 6 skipped lines, 3 jumps and 2 silent gaps. The full result is in `results.json`.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    A[CSV file path from CLI] --> B[Reader: yields one line at a time]
+    A[CSV file path from CLI] --> B[Reader: one line at a time]
     B --> C[Parser: line to Reading, or a skip reason]
     C -->|bad line| D[Skipped-lines counter, by reason]
     C -->|good line| E[Range check: temperature -40..85, humidity 0..100]
     E -->|impossible value| F[Out-of-range list]
-    E -->|valid| G[Valid readings, grouped by device and sensor]
-    G --> H[Statistics: count, min, max, avg]
-    G --> I[Sort each group by timestamp]
-    I --> J[Jump check: compare with previous valid reading]
-    I --> K[Gap check: more than 60 s without readings]
+    E -->|valid| G[Valid readings]
+    G --> H[Statistics, updated while reading]
+    G --> I[Group and sort by time]
+    I --> J[Jump check: per device and sensor]
+    I --> K[Gap check: per device]
     D --> L[Report builder]
     F --> L
     H --> L
@@ -27,50 +49,79 @@ flowchart TD
     L --> N[JSON file]
 ```
 
-### Stages
+| Stage | Function | What it does |
+|---|---|---|
+| Read | the loop in `main.py` | reads the file one line at a time and skips the header |
+| Parse | `parse_line` | turns a line into a `Reading`, or returns the reason it was rejected |
+| Range check | `is_in_range` | checks the value against the limits in `LIMITS` |
+| Statistics | `update_stats` | updates count, sum, min and max per device and sensor as each reading arrives |
+| Group and sort | `group_and_sort` | groups readings by a key and sorts each group by time |
+| Jump check | `find_jumps` | compares each reading with the previous one in the same series |
+| Gap check | `find_gaps` | compares the times of consecutive readings of one device |
+| Report | `build_report`, `write_report` | builds the result and writes it as JSON |
 
-| Stage | Input | Output | Notes |
-|---|---|---|---|
-| Read | file path | lines | one line at a time, never the whole file in a single string |
-| Parse | one line | `Reading` or a skip reason | no crash on bad input; reasons are counted |
-| Range check | `Reading` | valid, or out-of-range | out-of-range readings are excluded from statistics and the jump check |
-| Group and sort | valid readings | one time-ordered list per (device, sensor) | needed because a few lines are out of order |
-| Statistics | grouped readings | count, min, max, avg per group | does not depend on order |
-| Jump check | sorted group | list of jumps | threshold: 10 for temperature, 20 for humidity |
-| Gap check | sorted readings per device | list of gaps with start and end | threshold: 60 seconds |
-| Report | all results | console text and JSON | |
+### Why sorting sits between the stages
 
-### Key design decision: why sorting sits between the stages
-
-Parsing, range checking and statistics can all happen in a single pass over the file, because each reading is judged on its own and count, min, max and sum do not depend on order.
-
-The jump and gap checks compare a reading with the one before it, so they do depend on order. The assignment says a few lines are out of order, so those two checks run after each group is sorted by timestamp.
-
-Trade-off: keeping readings for sorting uses memory proportional to the file size. TODO: describe the approach for very large files if I take that extension.
+Parsing, range checking and statistics can happen in one pass, because each reading is judged on its own and count, min, max and sum do not depend on order. The jump and gap checks compare a reading with the one before it, so they depend on order. A few lines in the file are out of order (16 lines in the sample file have a time earlier than the line before them), so those two checks run after each group is sorted by time.
 
 ## Configuration
 
-All limits live in one place (TODO: constants or command-line options):
+All limits are constants at the top of `main.py`:
 
-| Setting | Default |
-|---|---|
-| temperature range | -40 to 85 |
-| humidity range | 0 to 100 |
-| temperature jump | more than 10 |
-| humidity jump | more than 20 |
-| silence gap | more than 60 seconds |
-
-## Build and run
-
-TODO
-
-## Tests
-
-TODO
+| Constant | Value | Meaning |
+|---|---|---|
+| `LIMITS` | temperature -40 to 85, humidity 0 to 100 | values outside are impossible |
+| `JUMP_THRESHOLDS` | temperature 10, humidity 20 | a change larger than this is a jump |
+| `MAX_SILENCE_SECONDS` | 60 | silence longer than this is a gap |
 
 ## JSON output format
 
-TODO
+Times are strings in the same format as the input, `YYYY-MM-DDTHH:MM:SSZ` (UTC), for example `2026-11-30T10:15:00Z`.
+
+```json
+{
+  "input_file": "sensor_readings.csv",
+  "summary": {
+    "valid_readings": 21487,
+    "out_of_range_readings": 3,
+    "skipped_lines": 6,
+    "skipped_by_reason": { "invalid value": 1, "...": 0 },
+    "jumps": 3,
+    "gaps": 2
+  },
+  "statistics": [
+    { "device_id": "dev-01", "sensor_type": "humidity",
+      "count": 2160, "min": 40.24, "max": 68.83, "average": 53.1298 }
+  ],
+  "out_of_range": [
+    { "timestamp": "2026-11-30T09:12:30Z", "device_id": "dev-02",
+      "sensor_type": "temperature", "value": 120.5 }
+  ],
+  "jumps": [
+    { "device_id": "dev-01", "sensor_type": "humidity",
+      "previous_timestamp": "2026-11-30T11:29:50Z", "previous_value": 42.49,
+      "timestamp": "2026-11-30T11:30:00Z", "value": 66.3, "change": 23.81 }
+  ],
+  "gaps": [
+    { "device_id": "dev-03", "start": "2026-11-30T10:15:00Z",
+      "end": "2026-11-30T10:22:00Z", "duration_seconds": 420.0 }
+  ]
+}
+```
+
+| Key | Content |
+|---|---|
+| `summary` | counts of everything, including skipped lines by reason |
+| `statistics` | one entry per device and sensor, sorted by device then sensor. The average is rounded to 4 decimals |
+| `out_of_range` | every reading with an impossible value |
+| `jumps` | every reading that differs from the previous valid reading of the same device and sensor by more than the threshold. `change` is the new value minus the previous one |
+| `gaps` | every silence of a device longer than the limit. `start` is the time of the last reading before the silence, `end` is the time of the first reading after it |
+
+`statistics` is a list and not a dictionary because the natural key, the pair of device and sensor, cannot be a JSON key.
+
+## Tests
+
+Not written yet.
 
 ## Assumptions
 
@@ -87,22 +138,39 @@ Out-of-range values
 - An out-of-range reading is a valid line with an impossible value, so it is reported in its own list and not counted as a skipped line. It is left out of the statistics and the jump check.
 
 Jumps
-- A jump is a change of strictly more than the threshold (10 for temperature, 20 for humidity), so a change of exactly 10 is not reported.
-- The previous reading is the previous valid reading of the same device and sensor, in time order. Because a few lines are out of order, readings are sorted by timestamp first.
-- When a value spikes and then returns to normal, both changes are reported, so one spike gives two jumps. This follows the assignment's wording, which reports every reading that differs from the previous one.
+- A jump is a change of strictly more than the threshold, so a change of exactly 10 for temperature is not reported.
+- The previous reading is the previous valid reading of the same device and sensor, in time order.
+- When a value spikes and then returns to normal, both changes are reported, so one spike gives two jumps. This follows the assignment's wording, which reports every reading that differs from the previous one. In the sample file, `dev-03` temperature does this at 11:10:00 and 11:10:10.
 
-Silent devices (not implemented yet)
-- A gap is measured per device, with both sensors merged. If only one sensor stops and the other keeps reporting, the device has not gone silent.
+Silent devices
+- A gap is measured per device, with both sensors merged. If only one sensor stops and the other keeps reporting, the device has not gone silent. In the sample file, both sensors of a device stop together, so measuring per sensor would only report every gap twice.
 - A gap is strictly more than 60 seconds, so exactly 60 seconds is not reported.
-- Still to decide: whether an out-of-range reading counts as the device being active. The device did send it, but the assignment only says to leave it out of the statistics and the jump check.
+- Only valid readings count as the device being active. A device that sent only out-of-range readings would be reported as silent, although it did send data. This does not matter for the sample file, but it is a known limit.
 
-Duplicates (not implemented yet)
-- Planned: a second reading with the same device, sensor and timestamp and the same value is ignored and counted. If the value differs, the first reading is kept and the conflict is counted.
+## Known limits
+
+- Duplicate readings (same device, sensor and time) are not detected. The planned rule is: an identical repeat is ignored and counted, and if the value differs the first reading is kept and the conflict is counted.
+- All valid readings are kept in memory for sorting, so memory use grows with the file size. A file of several gigabytes would need a different approach, for example sorting in chunks on disk.
+- The statistics and the checks run as top-level script code, which makes them hard to import in tests. They need to move into a `main()` function.
+
+## Design decisions
+
+- **One function per job.** Parsing, range checking, statistics, grouping, jumps and gaps are separate small functions, so each can be tested alone.
+- **Parse returns a result and a reason.** `parse_line` returns `(reading, None)` or `(None, reason)`, so a bad line never raises an error and the reasons are counted.
+- **Parsed values are kept.** `parse_line` returns a `Reading` with a real datetime and float, so later stages never parse again.
+- **Statistics are updated while reading.** Running count, sum, min and max need no extra pass and no extra copy of the values.
+- **One grouping function for two groupings.** `group_and_sort` takes the key as an argument, so the jump check (device and sensor) and the gap check (device) share the code.
+- **Limits are constants in one place**, so changing one does not touch the logic.
 
 ## Use of AI tools
 
-TODO (the assignment asks for a short note here)
+I used Claude (an AI assistant) while working on this. It explained the architecture and Python syntax, gave hints one step at a time, and reviewed my code and found bugs. I wrote the reading, parsing, range check and statistics code myself. Claude wrote `find_jumps`, the JSON output code and this README, and I reviewed them. I can explain every line.
 
 ## What I would improve with more time
 
-TODO
+- Write the unit tests (parsing, statistics, range check, jumps, gaps and their edge cases).
+- Move the script code into a `main()` function so it can be imported and tested.
+- Handle duplicate readings.
+- Process very large files without loading all readings into memory.
+- Add options to filter by device, sensor type or time range.
+- Report gaps per sensor in addition to per device.

@@ -1,4 +1,5 @@
 import argparse
+import json
 from collections import Counter, defaultdict
 from datetime import datetime
 import math
@@ -95,7 +96,73 @@ def find_gaps(group):
             gaps.append(Gap(previous, current))
     return gaps
 
+def format_time(moment):
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def reading_to_dict(reading):
+    return {
+        "timestamp": format_time(reading.timestamp),
+        "device_id": reading.device_id,
+        "sensor_type": reading.sensor_type,
+        "value": reading.value,
+    }
+
+def jump_to_dict(jump):
+    return {
+        "device_id": jump.current.device_id,
+        "sensor_type": jump.current.sensor_type,
+        "previous_timestamp": format_time(jump.previous.timestamp),
+        "previous_value": jump.previous.value,
+        "timestamp": format_time(jump.current.timestamp),
+        "value": jump.current.value,
+        "change": round(jump.current.value - jump.previous.value, 4),
+    }
+
+def gap_to_dict(gap):
+    seconds = (gap.current.timestamp - gap.previous.timestamp).total_seconds()
+    return {
+        "device_id": gap.current.device_id,
+        "start": format_time(gap.previous.timestamp),
+        "end": format_time(gap.current.timestamp),
+        "duration_seconds": seconds,
+    }
+
+def stats_to_list(stats):
+    result = []
+    for (device_id, sensor_type), entry in sorted(stats.items()):
+        result.append({
+            "device_id": device_id,
+            "sensor_type": sensor_type,
+            "count": entry["count"],
+            "min": entry["min"],
+            "max": entry["max"],
+            "average": round(entry["sum"] / entry["count"], 4),
+        })
+    return result
+
+def build_report(path, valid_readings, out_of_range, skipped, stats, jumps, gaps):
+    return {
+        "input_file": path,
+        "summary": {
+            "valid_readings": len(valid_readings),
+            "out_of_range_readings": len(out_of_range),
+            "skipped_lines": sum(skipped.values()),
+            "skipped_by_reason": dict(skipped),
+            "jumps": len(jumps),
+            "gaps": len(gaps),
+        },
+        "statistics": stats_to_list(stats),
+        "out_of_range": [reading_to_dict(r) for r in out_of_range],
+        "jumps": [jump_to_dict(j) for j in jumps],
+        "gaps": [gap_to_dict(g) for g in gaps],
+    }
+
+def write_report(report, output_path):
+    with open(output_path, "w") as f:
+        json.dump(report, f, indent=2)
+
 parser = argparse.ArgumentParser()
+parser.add_argument("--output", default="results.json", help="Path of the JSON file to write")
 parser.add_argument("path", help="Path to the input file")
 args = parser.parse_args()
 
@@ -142,3 +209,7 @@ for group in by_device.values():
 print(f"Gaps: {len(all_gaps)}")
 for gap in all_gaps:
     print(gap.current.device_id, "from", gap.previous.timestamp, "to", gap.current.timestamp)
+
+report = build_report(args.path, valid_readings, out_of_range, skipped, stats, all_jumps, all_gaps)
+write_report(report, args.output)
+print(f"Full results written to {args.output}")
