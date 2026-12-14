@@ -160,56 +160,60 @@ def build_report(path, valid_readings, out_of_range, skipped, stats, jumps, gaps
 def write_report(report, output_path):
     with open(output_path, "w") as f:
         json.dump(report, f, indent=2)
+        
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", default="results.json", help="Path of the JSON file to write")
+    parser.add_argument("path", help="Path to the input file")
+    args = parser.parse_args()
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--output", default="results.json", help="Path of the JSON file to write")
-parser.add_argument("path", help="Path to the input file")
-args = parser.parse_args()
+    skipped = Counter()
+    out_of_range = []
+    valid_readings = []
+    stats = defaultdict(lambda: {"count": 0, "sum": 0.0, "min": float("inf"), "max": float("-inf")})
+    with open(args.path) as f:
+        next(f)  # Skip header line
+        for line_number, line in enumerate(f, start=1):
+            result, reason = parse_line(line)
+            if reason is not None:
+                skipped[reason] += 1
+            elif not is_in_range(result):
+                out_of_range.append(result)
+            else:
+                valid_readings.append(result)
+                update_stats(stats, result)
 
-skipped = Counter()
-out_of_range = []
-valid_readings = []
-stats = defaultdict(lambda: {"count": 0, "sum": 0.0, "min": float("inf"), "max": float("-inf")})
-with open(args.path) as f:
-    next(f)  # Skip header line
-    for line_number, line in enumerate(f, start=1):
-        result, reason = parse_line(line)
-        if reason is not None:
-            skipped[reason] += 1
-        elif not is_in_range(result):
-            out_of_range.append(result)
-        else:
-            valid_readings.append(result)
-            update_stats(stats, result)
+    print(f"Valid readings: {len(valid_readings)}")
+    for (device_id, sensor_type), entry in stats.items():
+        avg = entry["sum"] / entry["count"]
+        print(f"{device_id} {sensor_type}: count={entry['count']}, avg={avg:.2f}, min={entry['min']:.2f}, max={entry['max']:.2f}")
+    print(f"Out of range: {len(out_of_range)}")
+    for reason, count in skipped.items():
+        print(f"Skipped ({reason}): {count}")
 
-print(f"Valid readings: {len(valid_readings)}")
-for (device_id, sensor_type), entry in stats.items():
-    avg = entry["sum"] / entry["count"]
-    print(f"{device_id} {sensor_type}: count={entry['count']}, avg={avg:.2f}, min={entry['min']:.2f}, max={entry['max']:.2f}")
-print(f"Out of range: {len(out_of_range)}")
-for reason, count in skipped.items():
-    print(f"Skipped ({reason}): {count}")
+    by_series = group_and_sort(valid_readings, lambda r: (r.device_id, r.sensor_type))
+    by_device = group_and_sort(valid_readings, lambda r: r.device_id)
 
-by_series = group_and_sort(valid_readings, lambda r: (r.device_id, r.sensor_type))
-by_device = group_and_sort(valid_readings, lambda r: r.device_id)
+    all_jumps = []
+    for group in by_series.values():
+        all_jumps.extend(find_jumps(group))
 
-all_jumps = []
-for group in by_series.values():
-    all_jumps.extend(find_jumps(group))
+    print(f"Jumps: {len(all_jumps)}")
+    for jump in all_jumps:
+        print(jump.current.device_id, jump.current.sensor_type, jump.previous.value,
+            "->", jump.current.value, "at", jump.current.timestamp)
 
-print(f"Jumps: {len(all_jumps)}")
-for jump in all_jumps:
-    print(jump.current.device_id, jump.current.sensor_type, jump.previous.value,
-           "->", jump.current.value, "at", jump.current.timestamp)
+    all_gaps = []
+    for group in by_device.values():
+        all_gaps.extend(find_gaps(group))
 
-all_gaps = []
-for group in by_device.values():
-    all_gaps.extend(find_gaps(group))
+    print(f"Gaps: {len(all_gaps)}")
+    for gap in all_gaps:
+        print(gap.current.device_id, "from", gap.previous.timestamp, "to", gap.current.timestamp)
 
-print(f"Gaps: {len(all_gaps)}")
-for gap in all_gaps:
-    print(gap.current.device_id, "from", gap.previous.timestamp, "to", gap.current.timestamp)
+    report = build_report(args.path, valid_readings, out_of_range, skipped, stats, all_jumps, all_gaps)
+    write_report(report, args.output)
+    print(f"Full results written to {args.output}")
 
-report = build_report(args.path, valid_readings, out_of_range, skipped, stats, all_jumps, all_gaps)
-write_report(report, args.output)
-print(f"Full results written to {args.output}")
+if __name__ == "__main__":
+    main()
