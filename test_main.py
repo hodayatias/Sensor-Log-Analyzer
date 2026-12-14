@@ -1,7 +1,7 @@
 import unittest
 from datetime import datetime
 
-from main import parse_line, Reading
+from main import is_in_range, parse_line, Reading
 
 
 class TestParseLine(unittest.TestCase):
@@ -71,7 +71,50 @@ class TestParseLine(unittest.TestCase):
         self.assertIsNone(reason)
         self.assertEqual(reading.value, 21.25)
 
-    
+def make_reading(sensor_type, value):
+    return Reading(datetime(2026, 11, 30, 8, 0, 0), "dev-01", sensor_type, value)
+
+class TestIsInRange(unittest.TestCase):
+
+    def test_temperature_in_range(self):
+        reading = make_reading("temperature", 20.0)
+        self.assertTrue(is_in_range(reading))
+
+    def test_temperature_below_range(self):
+        reading = make_reading("temperature", -50.0)
+        self.assertFalse(is_in_range(reading))
+
+    def test_temperature_above_range(self):
+        reading = make_reading("temperature", 90.0)
+        self.assertFalse(is_in_range(reading))
+
+    def test_temperature_at_lower_limit(self):
+        reading = make_reading("temperature", -40.0)
+        self.assertTrue(is_in_range(reading))
+
+    def test_temperature_at_upper_limit(self):
+        reading = make_reading("temperature", 85.0)
+        self.assertTrue(is_in_range(reading))
+
+    def test_humidity_in_range(self):
+        reading = make_reading("humidity", 50.0)
+        self.assertTrue(is_in_range(reading))
+
+    def test_humidity_below_range(self):
+        reading = make_reading("humidity", -10.0)
+        self.assertFalse(is_in_range(reading))
+
+    def test_humidity_above_range(self):
+        reading = make_reading("humidity", 110.0)
+        self.assertFalse(is_in_range(reading))    
+
+    def test_humidity_at_lower_limit(self):
+        reading = make_reading("humidity", 0.0)
+        self.assertTrue(is_in_range(reading))
+
+    def test_humidity_at_upper_limit(self):
+        reading = make_reading("humidity", 100.0)
+        self.assertTrue(is_in_range(reading))
     
 if __name__ == "__main__":
     unittest.main()
