@@ -9,11 +9,20 @@ LIMITS = {
     "humidity": (0, 100),
 }
 
+JUMP_THRESHOLDS = {
+    "temperature": 10,
+    "humidity": 20,
+}
+
 class Reading(NamedTuple):
     timestamp: datetime
     device_id: str
     sensor_type: str
     value: float
+
+class Jump(NamedTuple):
+    previous: Reading
+    current: Reading
 
 def parse_line(line):
     parts = line.strip().split(",")
@@ -56,6 +65,22 @@ def update_stats(stats, reading):
     entry["min"] = min(entry["min"], reading.value)
     entry["max"] = max(entry["max"], reading.value)
 
+def group_and_sort(reading, key_func):
+    groups = defaultdict(list)
+    for r in reading:
+        groups[key_func(r)].append(r)
+    for group in groups.values():
+        group.sort(key=lambda r: r.timestamp)
+    return groups
+
+def find_jumps(group):
+    jumps = []
+    for previous, current in zip(group, group[1:]):
+        threshold = JUMP_THRESHOLDS[current.sensor_type]
+        if abs(current.value - previous.value) > threshold:
+            jumps.append(Jump(previous, current))
+    return jumps
+
 parser = argparse.ArgumentParser()
 parser.add_argument("path", help="Path to the input file")
 args = parser.parse_args()
@@ -83,3 +108,17 @@ for (device_id, sensor_type), entry in stats.items():
 print(f"Out of range: {len(out_of_range)}")
 for reason, count in skipped.items():
     print(f"Skipped ({reason}): {count}")
+
+by_series = group_and_sort(valid_readings, lambda r: (r.device_id, r.sensor_type))
+by_device = group_and_sort(valid_readings, lambda r: r.device_id)
+
+all_jumps = []
+for group in by_series.values():
+    all_jumps.extend(find_jumps(group))
+
+print(f"Jumps: {len(all_jumps)}")
+for jump in all_jumps:
+    print(
+        jump.current.device_id, jump.current.sensor_type, jump.previous.value,
+           "->", jump.current.value, "at", jump.current.timestamp
+           )
