@@ -1,7 +1,7 @@
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 
-from main import find_jumps, is_in_range, parse_line, Reading
+from main import find_gaps, find_jumps, is_in_range, parse_line, Reading
 
 
 class TestParseLine(unittest.TestCase):
@@ -219,5 +219,85 @@ class TestFindJumps(unittest.TestCase):
         self.assertEqual(jumps[1].previous.value, 25.0)
         self.assertEqual(jumps[1].current.value, 40.0)
 
+def reading_at(seconds, sensor_type="temperature", value=20.0):
+    start = datetime(2026, 11, 30, 8, 0, 0)
+    return Reading(start + timedelta(seconds=seconds), "dev-01", sensor_type, value)
+
+class TestFindGaps(unittest.TestCase):
+
+    def test_no_gaps_in_empty_list(self):
+        readings = []
+        gaps = find_gaps(readings)
+        self.assertEqual(gaps, [])
+
+    def test_no_gaps_in_single_reading(self):
+        readings = [make_reading("temperature", 20.0)]
+        gaps = find_gaps(readings)
+        self.assertEqual(gaps, [])
+
+    def test_no_gaps_in_two_readings_with_small_time_difference(self):
+        readings = [
+            reading_at(0, "temperature", 20.0),
+            reading_at(30, "temperature", 25.0),
+        ]
+        gaps = find_gaps(readings)
+        self.assertEqual(gaps, [])
+
+    def test_gap_detected_when_time_difference_exceeds_threshold(self):
+        readings = [
+            reading_at(0, "temperature", 20.0),
+            reading_at(120, "temperature", 25.0),  # gap of 120 seconds
+        ]
+        gaps = find_gaps(readings)
+        self.assertEqual(len(gaps), 1)
+        self.assertEqual(gaps[0].previous.timestamp, datetime(2026, 11, 30, 8, 0, 0))
+        self.assertEqual(gaps[0].current.timestamp, datetime(2026, 11, 30, 8, 2, 0))
+
+    def test_gap_equal_to_threshold_is_not_detected(self):
+        readings = [
+            reading_at(0, "temperature", 20.0),
+            reading_at(60, "temperature", 25.0),  # gap of 60 seconds, equal to threshold
+        ]
+        gaps = find_gaps(readings)
+        self.assertEqual(gaps, [])
+
+    def test_just_over_threshold_is_detected_as_gap(self):
+        readings = [
+            reading_at(0, "temperature", 20.0),
+            reading_at(61, "temperature", 25.0),  # gap of 61 seconds, just over threshold
+        ]
+        gaps = find_gaps(readings)
+        self.assertEqual(len(gaps), 1)
+        self.assertEqual(gaps[0].previous.timestamp, datetime(2026, 11, 30, 8, 0, 0))
+        self.assertEqual(gaps[0].current.timestamp, datetime(2026, 11, 30, 8, 1, 1))
+
+    def test_multiple_gaps_are_detected(self):
+        readings = [
+            reading_at(0, "temperature", 20.0),
+            reading_at(120, "temperature", 25.0),  # gap of 120 seconds
+            reading_at(200, "temperature", 30.0),  # gap of 80 seconds
+            reading_at(300, "temperature", 35.0),  # gap of 100 seconds
+        ]
+        gaps = find_gaps(readings)
+        self.assertEqual(len(gaps), 3)
+        self.assertEqual(gaps[0].previous.timestamp, datetime(2026, 11, 30, 8, 0, 0))
+        self.assertEqual(gaps[0].current.timestamp, datetime(2026, 11, 30, 8, 2, 0))
+        self.assertEqual(gaps[1].previous.timestamp, datetime(2026, 11, 30, 8, 2, 0))
+        self.assertEqual(gaps[1].current.timestamp, datetime(2026, 11, 30, 8, 3, 20))
+        self.assertEqual(gaps[2].previous.timestamp, datetime(2026, 11, 30, 8, 3, 20))
+        self.assertEqual(gaps[2].current.timestamp, datetime(2026, 11, 30, 8, 5, 0))
+
+    def test_gap_in_the_middle_of_readings_is_detected(self):
+        readings = [
+            reading_at(0, "temperature", 20.0),
+            reading_at(30, "temperature", 25.0),
+            reading_at(120, "temperature", 30.0),  # gap of 90 seconds
+            reading_at(150, "temperature", 35.0),
+        ]
+        gaps = find_gaps(readings)
+        self.assertEqual(len(gaps), 1)
+        self.assertEqual(gaps[0].previous.timestamp, datetime(2026, 11, 30, 8, 0, 30))
+        self.assertEqual(gaps[0].current.timestamp, datetime(2026, 11, 30, 8, 2, 0))
+        
 if __name__ == "__main__":
     unittest.main()
