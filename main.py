@@ -14,6 +14,8 @@ JUMP_THRESHOLDS = {
     "humidity": 20,
 }
 
+MAX_SILENCE_SECONDS = 60
+
 class Reading(NamedTuple):
     timestamp: datetime
     device_id: str
@@ -21,6 +23,10 @@ class Reading(NamedTuple):
     value: float
 
 class Jump(NamedTuple):
+    previous: Reading
+    current: Reading
+
+class Gap(NamedTuple):
     previous: Reading
     current: Reading
 
@@ -81,6 +87,14 @@ def find_jumps(group):
             jumps.append(Jump(previous, current))
     return jumps
 
+def find_gaps(group):
+    gaps = []
+    for previous, current in zip(group, group[1:]):
+        delta = current.timestamp - previous.timestamp
+        if delta.total_seconds() > MAX_SILENCE_SECONDS:
+            gaps.append(Gap(previous, current))
+    return gaps
+
 parser = argparse.ArgumentParser()
 parser.add_argument("path", help="Path to the input file")
 args = parser.parse_args()
@@ -118,7 +132,13 @@ for group in by_series.values():
 
 print(f"Jumps: {len(all_jumps)}")
 for jump in all_jumps:
-    print(
-        jump.current.device_id, jump.current.sensor_type, jump.previous.value,
-           "->", jump.current.value, "at", jump.current.timestamp
-           )
+    print(jump.current.device_id, jump.current.sensor_type, jump.previous.value,
+           "->", jump.current.value, "at", jump.current.timestamp)
+
+all_gaps = []
+for group in by_device.values():
+    all_gaps.extend(find_gaps(group))
+
+print(f"Gaps: {len(all_gaps)}")
+for gap in all_gaps:
+    print(gap.current.device_id, "from", gap.previous.timestamp, "to", gap.current.timestamp)
