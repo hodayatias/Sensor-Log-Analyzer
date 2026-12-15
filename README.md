@@ -15,6 +15,16 @@ python3 main.py sensor_readings.csv --output results.json
 
 - The first argument is the path to the CSV file.
 - `--output` is the path of the JSON file to write. The default is `results.json` in the current folder.
+- Optional filters, which can be combined (see "Filtering" below):
+
+| Option | Meaning |
+|---|---|
+| `--device dev-01` | only this device. Can be given more than once, for example `--device dev-01 --device dev-02` |
+| `--sensor temperature` | only this sensor type (`temperature` or `humidity`) |
+| `--from 2026-11-30T08:00:00Z` | only readings at or after this time |
+| `--to 2026-11-30T12:00:00Z` | only readings at or before this time |
+
+Example: `python3 main.py sensor_readings.csv --device dev-03 --sensor temperature --output dev03.json`
 - The tool prints a readable summary to the screen and writes the full results to the JSON file.
 
 Input format: a header line, then one reading per line.
@@ -64,6 +74,15 @@ flowchart TD
 
 Parsing, range checking and statistics can happen in one pass, because each reading is judged on its own and count, min, max and sum do not depend on order. The jump and gap checks compare a reading with the one before it, so they depend on order. A few lines in the file are out of order (16 lines in the sample file have a time earlier than the line before them), so those two checks run after each group is sorted by time.
 
+## Filtering
+
+The filters are applied right after a line is parsed, before the range check. A reading that does not match is counted as "filtered out" and nothing else is done with it, so everything in the results (statistics, out-of-range list, jumps, gaps) is about the selected readings only. Without any option, nothing is filtered and the results are the same as before. The active filters are written in the `filters` section of the JSON file.
+
+- `--from` and `--to` are inclusive, and must use the same format as the file (`YYYY-MM-DDTHH:MM:SSZ`). A date without a time is rejected, and so is a `--from` later than `--to`.
+- Filtered-out readings are not skipped lines. A skipped line is a broken one, and a filtered-out reading is a good one that was not asked for. They have separate counts.
+- Because a filter removes readings before the checks, it changes what the checks see. With `--from`, the first reading inside the range has no previous reading, so a jump across the start of the range is not reported. With `--sensor`, a device counts as silent when it sends no readings of that sensor. With `--device`, gaps are only reported for the selected devices.
+- Out-of-range readings outside the filters are not reported, because they are filtered out before the range check.
+
 ## Configuration
 
 All limits are constants at the top of `main.py`:
@@ -73,6 +92,7 @@ All limits are constants at the top of `main.py`:
 | `LIMITS` | temperature -40 to 85, humidity 0 to 100 | values outside are impossible |
 | `JUMP_THRESHOLDS` | temperature 10, humidity 20 | a change larger than this is a jump |
 | `MAX_SILENCE_SECONDS` | 60 | silence longer than this is a gap |
+| `TIME_FORMAT` | `%Y-%m-%dT%H:%M:%SZ` | the time format of the input file, the JSON and the `--from` and `--to` options |
 
 ## JSON output format
 
@@ -81,11 +101,13 @@ Times are strings in the same format as the input, `YYYY-MM-DDTHH:MM:SSZ` (UTC),
 ```json
 {
   "input_file": "sensor_readings.csv",
+  "filters": { "devices": null, "sensor": null, "from": null, "to": null },
   "summary": {
     "valid_readings": 21487,
     "out_of_range_readings": 3,
     "skipped_lines": 6,
     "skipped_by_reason": { "invalid value": 1, "...": 0 },
+    "filtered_out_readings": 0,
     "jumps": 3,
     "gaps": 2
   },
@@ -111,7 +133,8 @@ Times are strings in the same format as the input, `YYYY-MM-DDTHH:MM:SSZ` (UTC),
 
 | Key | Content |
 |---|---|
-| `summary` | counts of everything, including skipped lines by reason |
+| `filters` | the filters that were active. A filter that was not used is `null` |
+| `summary` | counts of everything, including skipped lines by reason and the readings removed by the filters |
 | `statistics` | one entry per device and sensor, sorted by device then sensor. The average is rounded to 4 decimals |
 | `out_of_range` | every reading with an impossible value |
 | `jumps` | every reading that differs from the previous valid reading of the same device and sensor by more than the threshold. `change` is the new value minus the previous one |
@@ -138,6 +161,8 @@ All tests are in `test_main.py`, one class per function:
 | `TestGroupAndSort` | out-of-order readings come out sorted, devices and sensors are separated, grouping by device merges the sensors of a device |
 | `TestUpdateStats`, `TestStatsToList` | count, sum, min and max, negative values, separate tracking per device and sensor, the average and its rounding, sorted output |
 | `TestFormatTime` | the time format used in the JSON |
+| `TestMatchesFilters` | no filters, device list, sensor, inclusive start and end, all filters together |
+| `TestParseTimeArg`, `TestFiltersToDict` | the `--from` and `--to` text is parsed, bad text is rejected, the active filters are written for the JSON |
 
 I also checked that the tests can fail: breaking the code on purpose (no sorting, `>=` instead of `>` for gaps, no absolute value for jumps, wrong min, no rounding) made tests fail each time.
 
@@ -191,5 +216,4 @@ I used Claude (an AI assistant) while working on this. It explained the architec
 - Split `main()` into smaller functions (reading the file, printing the summary) and add tests for the reading loop.
 - Handle duplicate readings.
 - Process very large files without loading all readings into memory.
-- Add options to filter by device, sensor type or time range.
 - Report gaps per sensor in addition to per device.
