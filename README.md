@@ -6,7 +6,7 @@ Written in Python using only the standard library.
 
 ## How to run
 
-Requirements: Python 3 (developed and run on Python 3.14). No packages to install.
+Requirements: Python 3 (developed on Python 3.14, and the tests also pass on Python 3.10). No packages to install.
 
 ```
 python3 main.py sensor_readings.csv
@@ -15,6 +15,7 @@ python3 main.py sensor_readings.csv --output results.json
 
 - The first argument is the path to the CSV file.
 - `--output` is the path of the JSON file to write. The default is `results.json` in the current folder.
+- The tool prints a readable summary to the screen and writes the full results to the JSON file.
 - Optional filters, which can be combined (see "Filtering" below):
 
 | Option | Meaning |
@@ -25,7 +26,6 @@ python3 main.py sensor_readings.csv --output results.json
 | `--to 2026-11-30T12:00:00Z` | only readings at or before this time |
 
 Example: `python3 main.py sensor_readings.csv --device dev-03 --sensor temperature --output dev03.json`
-- The tool prints a readable summary to the screen and writes the full results to the JSON file.
 
 Input format: a header line, then one reading per line.
 
@@ -81,7 +81,7 @@ The filters are applied right after a line is parsed, before the range check. A 
 - `--from` and `--to` are inclusive, and must use the same format as the file (`YYYY-MM-DDTHH:MM:SSZ`). A date without a time is rejected, and so is a `--from` later than `--to`.
 - Filtered-out readings are not skipped lines. A skipped line is a broken one, and a filtered-out reading is a good one that was not asked for. They have separate counts.
 - Because a filter removes readings before the checks, it changes what the checks see. With `--from`, the first reading inside the range has no previous reading, so a jump across the start of the range is not reported. With `--sensor`, a device counts as silent when it sends no readings of that sensor. With `--device`, gaps are only reported for the selected devices.
-- Out-of-range readings outside the filters are not reported, because they are filtered out before the range check.
+- An out-of-range reading that does not match the filters is not reported, because it is filtered out before the range check.
 
 ## Configuration
 
@@ -172,6 +172,9 @@ Not covered by unit tests: reading the file and the loop in `main()`, including 
 
 Reading and parsing
 - The first line of the file is always the header and is skipped without being checked.
+- A path that is not an existing file stops the tool with an error message. An empty file, or a file with only a header, is valid and gives an empty result.
+- The file is read as UTF-8. A byte that is not valid text does not stop the tool: it makes that line fail parsing, and the line is counted as skipped.
+- A blank line in the middle of the file is a line with the wrong number of fields, so it is counted as skipped.
 - A line with several problems is counted once, under the first check it fails. The order is: number of fields, timestamp, device ID, sensor type, value.
 - The timestamp must match `YYYY-MM-DDTHH:MM:SSZ` exactly (UTC). Other valid ISO 8601 forms, such as a date without a time or a `+02:00` offset, are treated as invalid.
 - A device ID is valid if it is not empty after removing surrounding spaces. No other format is required, so IDs without a number are accepted. The stored ID has the spaces removed.
@@ -195,7 +198,7 @@ Silent devices
 ## Known limits
 
 - Duplicate readings (same device, sensor and time) are not detected. The planned rule is: an identical repeat is ignored and counted, and if the value differs the first reading is kept and the conflict is counted.
-- All valid readings are kept in memory for sorting, so memory use grows with the file size. A file of several gigabytes would need a different approach, for example sorting in chunks on disk.
+- All valid readings are kept in memory for sorting, so memory use grows with the file size. I measured about 7 times the file size on the sample file (a 0.96 MB file used about 6.7 MB), so a file of several gigabytes would not fit in memory and would need a different approach, for example sorting in chunks on disk. The statistics themselves are running numbers and need almost no memory.
 - `main()` reads, checks and prints in one function, so the loop that reads the file is not covered by unit tests.
 
 ## Design decisions
@@ -209,7 +212,11 @@ Silent devices
 
 ## Use of AI tools
 
-I used Claude (an AI assistant) while working on this. It explained the architecture and Python syntax, gave hints one step at a time, and reviewed my code and found bugs. I wrote the reading, parsing, range check and statistics code myself. Claude wrote `find_jumps`, the JSON output code and this README, and I reviewed them. I can explain every line.
+I used Claude (an AI assistant) while working on this. It explained the architecture and Python syntax, gave hints one step at a time, and reviewed my code and found bugs.
+
+- I wrote: the file reading, `parse_line`, `is_in_range`, `update_stats`, `find_gaps`, moving the code into `main()`, and the unit tests for parsing, ranges, jumps and gaps.
+- Claude wrote: `find_jumps`, the JSON output functions, the filtering code (`matches_filters`, the command-line options and their use in `main()`), the tests for grouping, statistics, time formatting and filtering, the error handling for a missing, empty or badly encoded file, and this README. It also gave me the outline of `group_and_sort`, which I then completed.
+- I reviewed everything Claude wrote, and I can explain every line.
 
 ## What I would improve with more time
 
