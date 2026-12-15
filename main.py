@@ -17,6 +17,8 @@ JUMP_THRESHOLDS = {
 
 MAX_SILENCE_SECONDS = 60
 
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
+
 class Reading(NamedTuple):
     timestamp: datetime
     device_id: str
@@ -38,7 +40,7 @@ def parse_line(line):
     timestamp, device_id, sensor_type, value_text = parts
     # 1st check: timestamp is a valid ISO 8601 timestamp
     try:
-        timestamp = datetime.strptime(timestamp, "%Y-%m-%dT%H:%M:%SZ")
+        timestamp = datetime.strptime(timestamp, TIME_FORMAT)
     except ValueError:
         return None, "invalid timestamp"
 
@@ -59,6 +61,17 @@ def parse_line(line):
     if not math.isfinite(value):
         return None, "invalid value"
     return Reading(timestamp, device_id, sensor_type, value), None
+
+def matches_filters(reading, devices, sensor, start, end):
+    if devices and reading.device_id not in devices:
+        return False
+    if sensor and reading.sensor_type != sensor:
+        return False
+    if start and reading.timestamp < start:
+        return False
+    if end and reading.timestamp > end:
+        return False
+    return True
 
 def is_in_range(reading):
     low, high = LIMITS[reading.sensor_type]
@@ -97,7 +110,21 @@ def find_gaps(group):
     return gaps
 
 def format_time(moment):
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return moment.strftime(TIME_FORMAT)
+
+def parse_time_arg(text):
+    try:
+        return datetime.strptime(text, TIME_FORMAT)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid time '{text}', expected YYYY-MM-DDTHH:MM:SSZ")
+
+def filters_to_dict(devices, sensor, start, end):
+    return {
+        "devices": devices,
+        "sensor": sensor,
+        "from": format_time(start) if start else None,
+        "to": format_time(end) if end else None,
+    }
 
 def reading_to_dict(reading):
     return {
@@ -140,14 +167,16 @@ def stats_to_list(stats):
         })
     return result
 
-def build_report(path, valid_readings, out_of_range, skipped, stats, jumps, gaps):
+def build_report(path, valid_readings, out_of_range, skipped, stats, jumps, gaps, filtered_out=0, filters=None):
     return {
         "input_file": path,
+        "filters": filters or {},
         "summary": {
             "valid_readings": len(valid_readings),
             "out_of_range_readings": len(out_of_range),
             "skipped_lines": sum(skipped.values()),
             "skipped_by_reason": dict(skipped),
+            "filtered_out_readings": filtered_out,
             "jumps": len(jumps),
             "gaps": len(gaps),
         },
@@ -165,9 +194,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", default="results.json", help="Path of the JSON file to write")
     parser.add_argument("path", help="Path to the input file")
+    parser.add_argument("--device", action="append", help="Only analyze this device (can be given more than once)")
+    parser.add_argument("--sensor", choices=["temperature", "humidity"], help="Only analyze this sensor type")
+    parser.add_argument("--from", dest="start", type=parse_time_arg, help="Only analyze readings at or after this time, e.g. 2026-11-30T08:00:00Z")
+    parser.add_argument("--to", dest="end", type=parse_time_arg, help="Only analyze readings at or before this time")
     args = parser.parse_args()
+    if args.start and args.end and args.start > args.end:
+        parser.error("--from must not be later than --to")
 
     skipped = Counter()
+    filtered_out = 0
     out_of_range = []
     valid_readings = []
     stats = defaultdict(lambda: {"count": 0, "sum": 0.0, "min": float("inf"), "max": float("-inf")})
@@ -177,6 +213,8 @@ def main():
             result, reason = parse_line(line)
             if reason is not None:
                 skipped[reason] += 1
+            elif not matches_filters(result, args.device, args.sensor, args.start, args.end):
+                filtered_out += 1
             elif not is_in_range(result):
                 out_of_range.append(result)
             else:
@@ -187,6 +225,7 @@ def main():
     for (device_id, sensor_type), entry in stats.items():
         avg = entry["sum"] / entry["count"]
         print(f"{device_id} {sensor_type}: count={entry['count']}, avg={avg:.2f}, min={entry['min']:.2f}, max={entry['max']:.2f}")
+    print(f"Filtered out: {filtered_out}")
     print(f"Out of range: {len(out_of_range)}")
     for reason, count in skipped.items():
         print(f"Skipped ({reason}): {count}")
@@ -211,7 +250,8 @@ def main():
     for gap in all_gaps:
         print(gap.current.device_id, "from", gap.previous.timestamp, "to", gap.current.timestamp)
 
-    report = build_report(args.path, valid_readings, out_of_range, skipped, stats, all_jumps, all_gaps)
+    filters = filters_to_dict(args.device, args.sensor, args.start, args.end)
+    report = build_report(args.path, valid_readings, out_of_range, skipped, stats, all_jumps, all_gaps, filtered_out, filters)
     write_report(report, args.output)
     print(f"Full results written to {args.output}")
 

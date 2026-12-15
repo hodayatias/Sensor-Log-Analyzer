@@ -1,11 +1,12 @@
 import unittest
 from datetime import datetime, timedelta
 
+import argparse
 from collections import defaultdict
 
 from main import (
-    find_gaps, find_jumps, format_time, group_and_sort, is_in_range,
-    parse_line, Reading, stats_to_list, update_stats,
+    filters_to_dict, find_gaps, find_jumps, format_time, group_and_sort, is_in_range,
+    matches_filters, parse_line, parse_time_arg, Reading, stats_to_list, update_stats,
 )
 
 
@@ -429,6 +430,65 @@ class TestFormatTime(unittest.TestCase):
 
     def test_time_is_written_in_the_input_format(self):
         self.assertEqual(format_time(datetime(2026, 11, 30, 8, 5, 9)), "2026-11-30T08:05:09Z")
+
+class TestMatchesFilters(unittest.TestCase):
+
+    def setUp(self):
+        self.reading = reading_for("dev-01", "temperature", 0, 20.0)  # 08:00:00
+
+    def test_no_filters_accepts_everything(self):
+        self.assertTrue(matches_filters(self.reading, None, None, None, None))
+
+    def test_device_in_list_is_accepted(self):
+        self.assertTrue(matches_filters(self.reading, ["dev-01", "dev-02"], None, None, None))
+
+    def test_device_not_in_list_is_rejected(self):
+        self.assertFalse(matches_filters(self.reading, ["dev-02"], None, None, None))
+
+    def test_sensor_filter(self):
+        self.assertTrue(matches_filters(self.reading, None, "temperature", None, None))
+        self.assertFalse(matches_filters(self.reading, None, "humidity", None, None))
+
+    def test_start_is_inclusive(self):
+        self.assertTrue(matches_filters(self.reading, None, None, datetime(2026, 11, 30, 8, 0, 0), None))
+        self.assertFalse(matches_filters(self.reading, None, None, datetime(2026, 11, 30, 8, 0, 1), None))
+
+    def test_end_is_inclusive(self):
+        self.assertTrue(matches_filters(self.reading, None, None, None, datetime(2026, 11, 30, 8, 0, 0)))
+        self.assertFalse(matches_filters(self.reading, None, None, None, datetime(2026, 11, 30, 7, 59, 59)))
+
+    def test_all_filters_must_match(self):
+        self.assertFalse(matches_filters(self.reading, ["dev-01"], "humidity", None, None))
+
+
+class TestParseTimeArg(unittest.TestCase):
+
+    def test_valid_time_is_parsed(self):
+        self.assertEqual(parse_time_arg("2026-11-30T08:00:00Z"), datetime(2026, 11, 30, 8, 0, 0))
+
+    def test_date_only_is_rejected(self):
+        with self.assertRaises(argparse.ArgumentTypeError):
+            parse_time_arg("2026-11-30")
+
+    def test_text_is_rejected(self):
+        with self.assertRaises(argparse.ArgumentTypeError):
+            parse_time_arg("yesterday")
+
+
+class TestFiltersToDict(unittest.TestCase):
+
+    def test_no_filters(self):
+        self.assertEqual(
+            filters_to_dict(None, None, None, None),
+            {"devices": None, "sensor": None, "from": None, "to": None},
+        )
+
+    def test_all_filters_are_written_as_text(self):
+        result = filters_to_dict(["dev-01"], "humidity", datetime(2026, 11, 30, 8, 0, 0), datetime(2026, 11, 30, 9, 0, 0))
+        self.assertEqual(result, {
+            "devices": ["dev-01"], "sensor": "humidity",
+            "from": "2026-11-30T08:00:00Z", "to": "2026-11-30T09:00:00Z",
+        })
 
 
 if __name__ == "__main__":

@@ -1,5 +1,11 @@
 {
   "input_file": "sensor_readings.csv",
+  "filters": {
+    "devices": null,
+    "sensor": null,
+    "from": null,
+    "to": null
+  },
   "summary": {
     "valid_readings": 21487,
     "out_of_range_readings": 3,
@@ -11,6 +17,7 @@
       "invalid sensor_type": 1,
       "empty device_id": 1
     },
+    "filtered_out_readings": 0,
     "jumps": 3,
     "gaps": 2
   },
