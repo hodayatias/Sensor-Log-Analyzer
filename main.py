@@ -3,6 +3,7 @@ import json
 from collections import Counter, defaultdict
 from datetime import datetime
 import math
+import os
 from typing import NamedTuple
 
 LIMITS = {
@@ -85,9 +86,9 @@ def update_stats(stats, reading):
     entry["min"] = min(entry["min"], reading.value)
     entry["max"] = max(entry["max"], reading.value)
 
-def group_and_sort(reading, key_func):
+def group_and_sort(readings, key_func):
     groups = defaultdict(list)
-    for r in reading:
+    for r in readings:
         groups[key_func(r)].append(r)
     for group in groups.values():
         group.sort(key=lambda r: r.timestamp)
@@ -207,9 +208,14 @@ def main():
     out_of_range = []
     valid_readings = []
     stats = defaultdict(lambda: {"count": 0, "sum": 0.0, "min": float("inf"), "max": float("-inf")})
-    with open(args.path) as f:
-        next(f)  # Skip header line
-        for line_number, line in enumerate(f, start=1):
+    if not os.path.isfile(args.path):
+        parser.error(f"'{args.path}' is not an existing file")
+
+    # errors="replace": a byte that is not valid text becomes a replacement
+    # character, so that line fails parsing and is counted instead of crashing
+    with open(args.path, encoding="utf-8", errors="replace") as f:
+        next(f, None)  # Skip header line (an empty file has none)
+        for line in f:
             result, reason = parse_line(line)
             if reason is not None:
                 skipped[reason] += 1
